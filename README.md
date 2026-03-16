@@ -31,6 +31,7 @@ python -m pip install torch torchaudio --index-url https://download.pytorch.org/
 
 ```bash
 python -m pip install -r requirements.txt
+python -m pip install -e .
 ```
 
 Если хотите лучший diarization через pyannote:
@@ -55,19 +56,27 @@ export HF_TOKEN=...
 
 ## Использование
 
-Базовый запуск:
+По умолчанию `--language auto`, то есть язык определяется автоматически. Форсировать можно один язык через `--language ru` / `--language en` / `--language German`. Список языков, которые понимает `Qwen3-ASR`: `Chinese, English, Cantonese, Arabic, German, French, Spanish, Portuguese, Indonesian, Italian, Korean, Russian, Thai, Vietnamese, Japanese, Turkish, Hindi, Malay, Dutch, Swedish, Danish, Finnish, Polish, Czech, Filipino, Persian, Greek, Romanian, Hungarian, Macedonian`.
+
+## Команды для копипасты
+
+Минимальный запуск с автоопределением языка:
 
 ```bash
+source .venv/bin/activate
 qwen3-asr-diarize \
-  --audio /path/to/audio.wav \
+  --audio "/path/to/audio-or-video.mp4" \
+  --output-dir outputs/run_auto \
   --diarizer auto
 ```
 
-Для 4090 с упором в качество:
+Для RTX 4090 с упором в качество:
 
 ```bash
+source .venv/bin/activate
 qwen3-asr-diarize \
-  --audio /path/to/audio.wav \
+  --audio "/path/to/audio-or-video.mp4" \
+  --output-dir outputs/run_17b_pyannote \
   --asr-model Qwen/Qwen3-ASR-1.7B \
   --aligner-model Qwen/Qwen3-ForcedAligner-0.6B \
   --dtype bfloat16 \
@@ -75,13 +84,52 @@ qwen3-asr-diarize \
   --diarizer pyannote
 ```
 
+Тот же запуск, но без Hugging Face token и с fallback на NeMo:
+
+```bash
+source .venv/bin/activate
+qwen3-asr-diarize \
+  --audio "/path/to/audio-or-video.mp4" \
+  --output-dir outputs/run_17b_nemo \
+  --asr-model Qwen/Qwen3-ASR-1.7B \
+  --aligner-model Qwen/Qwen3-ForcedAligner-0.6B \
+  --dtype bfloat16 \
+  --batch-size 4 \
+  --diarizer nemo
+```
+
 Если знаете точное число спикеров:
 
 ```bash
+source .venv/bin/activate
 qwen3-asr-diarize \
-  --audio /path/to/audio.wav \
+  --audio "/path/to/audio-or-video.mp4" \
+  --output-dir outputs/run_2speakers \
   --diarizer pyannote \
   --num-speakers 2
+```
+
+Если нужно только форсировать русский язык:
+
+```bash
+source .venv/bin/activate
+qwen3-asr-diarize \
+  --audio "/path/to/audio-or-video.mp4" \
+  --output-dir outputs/run_ru \
+  --language ru \
+  --diarizer auto
+```
+
+Если знаете только диапазон по спикерам:
+
+```bash
+source .venv/bin/activate
+qwen3-asr-diarize \
+  --audio "/path/to/audio-or-video.mp4" \
+  --output-dir outputs/run_speaker_bounds \
+  --diarizer pyannote \
+  --min-speakers 2 \
+  --max-speakers 4
 ```
 
 ## Выходы
