@@ -1,0 +1,32 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "qwen3-asr-diarization"
+version = "0.1.0"
+description = "Qwen3-ASR transcription with speaker diarization for long-form audio."
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+  "qwen-asr==0.0.6",
+]
+
+[project.optional-dependencies]
+pyannote = [
+  "pyannote.audio>=3.3,<4",
+]
+nemo = [
+  "nemo_toolkit[asr]>=2,<3",
+  "omegaconf>=2.3,<3",
+]
+
+[project.scripts]
+qwen3-asr-diarize = "qwen3_asr_diarization.cli:main"
+
+[tool.setuptools]
+package-dir = {"" = "src"}
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
