@@ -1,20 +1,33 @@
 # Qwen3-ASR Diarization
 
-Минимальный standalone-пайплайн для транскрибации и diarization на базе `Qwen3-ASR`, сделанный как более аккуратная замена для `whisper-diarization`.
+Минимальный standalone-пайплайн для транскрибации и diarization на базе `Qwen3-ASR`.
 
-Что улучшено относительно старой схемы:
+Проект делает:
 
-- ASR строится на `Qwen3-ASR` + официальном `Qwen3-ForcedAligner`, а не на Whisper + стороннем forced aligner.
-- Спикер для слова назначается по реальному overlap интервала, а не по `word start`, из-за чего меньше ошибок на стыках реплик.
-- Короткие ложные переключения спикера сглаживаются после diarization.
-- Есть выбор backend-а для diarization: `pyannote` как приоритетный вариант и `NeMo MSDD` как fallback.
-- Есть ручные ограничения `--num-speakers/--min-speakers/--max-speakers`, чтобы меньше путать собеседников.
+- `ASR` на `Qwen3-ASR`
+- word-level timestamps через официальный `Qwen3-ForcedAligner`
+- diarization через `pyannote` или `NeMo`
+- speaker-aware выходы в `.txt`, `.srt`, `.json`
 
-## Рекомендуемая среда
+Что здесь улучшено относительно типичного `whisper-diarization`-стека:
 
-- Python `3.12`
-- RTX 4090 `24 GB`
-- Для вашей карты разумный дефолт: `Qwen/Qwen3-ASR-1.7B`, `bfloat16`, `batch-size=4`
+- спикер назначается по реальному overlap слова с diarization turn, а не по одному `word start`
+- короткие ложные переключения спикера сглаживаются post-processing'ом
+- длинные чанки ASR не должны молча обрезаться: пайплайн автоматически пере-бивает chunk, если forced alignment заканчивается слишком рано
+
+## Текущие дефолты
+
+Дефолты подобраны под long-form audio и `RTX 4090 24 GB`:
+
+- ASR: `Qwen/Qwen3-ASR-1.7B`
+- aligner: `Qwen/Qwen3-ForcedAligner-0.6B`
+- dtype: `bfloat16`
+- batch size: `4`
+- max new tokens: `4096`
+- ASR chunk size: `60s`
+- language: `auto`
+
+Для плотной русской речи, интервью и подкастов на практике часто лучше `--chunk-seconds 30`.
 
 ## Установка
 
@@ -27,20 +40,20 @@ python -m pip install --upgrade pip
 python -m pip install torch torchaudio --index-url https://download.pytorch.org/whl/cu128
 ```
 
-База:
+Базовая установка:
 
 ```bash
 python -m pip install -r requirements.txt
 python -m pip install -e .
 ```
 
-Если хотите лучший diarization через pyannote:
+Если нужен diarization через `pyannote`:
 
 ```bash
 python -m pip install -r requirements-pyannote.txt
 ```
 
-Если хотите fallback через NeMo:
+Если нужен diarization через `NeMo`:
 
 ```bash
 python -m pip install -r requirements-nemo.txt
@@ -54,9 +67,18 @@ python -m pip install -r requirements-nemo.txt
 export HF_TOKEN=...
 ```
 
-## Использование
+## Поддержка языков
 
-По умолчанию `--language auto`, то есть язык определяется автоматически. Форсировать можно один язык через `--language ru` / `--language en` / `--language German`. Список языков, которые понимает `Qwen3-ASR`: `Chinese, English, Cantonese, Arabic, German, French, Spanish, Portuguese, Indonesian, Italian, Korean, Russian, Thai, Vietnamese, Japanese, Turkish, Hindi, Malay, Dutch, Swedish, Danish, Finnish, Polish, Czech, Filipino, Persian, Greek, Romanian, Hungarian, Macedonian`.
+По умолчанию `--language auto`, то есть язык определяется автоматически.
+
+Форсировать можно один язык:
+
+- `--language ru`
+- `--language en`
+- `--language German`
+
+Список языков, которые понимает `Qwen3-ASR`:
+`Chinese, English, Cantonese, Arabic, German, French, Spanish, Portuguese, Indonesian, Italian, Korean, Russian, Thai, Vietnamese, Japanese, Turkish, Hindi, Malay, Dutch, Swedish, Danish, Finnish, Polish, Czech, Filipino, Persian, Greek, Romanian, Hungarian, Macedonian`
 
 ## Команды для копипасты
 
@@ -70,63 +92,61 @@ qwen3-asr-diarize \
   --diarizer auto
 ```
 
-Для RTX 4090 с упором в качество:
+Рекомендованный запуск для `RTX 4090`:
 
 ```bash
 source .venv/bin/activate
 qwen3-asr-diarize \
   --audio "/path/to/audio-or-video.mp4" \
-  --output-dir outputs/run_17b_pyannote \
+  --output-dir outputs/run_17b \
   --asr-model Qwen/Qwen3-ASR-1.7B \
   --aligner-model Qwen/Qwen3-ForcedAligner-0.6B \
   --dtype bfloat16 \
   --batch-size 4 \
-  --diarizer pyannote
+  --chunk-seconds 60 \
+  --diarizer auto
 ```
 
-Тот же запуск, но без Hugging Face token и с fallback на NeMo:
+Для русских интервью и плотной речи:
 
 ```bash
 source .venv/bin/activate
 qwen3-asr-diarize \
   --audio "/path/to/audio-or-video.mp4" \
-  --output-dir outputs/run_17b_nemo \
-  --asr-model Qwen/Qwen3-ASR-1.7B \
-  --aligner-model Qwen/Qwen3-ForcedAligner-0.6B \
-  --dtype bfloat16 \
-  --batch-size 4 \
-  --diarizer nemo
+  --output-dir outputs/run_ru_dense \
+  --language ru \
+  --chunk-seconds 30 \
+  --diarizer auto
 ```
 
-Если знаете точное число спикеров:
+С `pyannote` и точным числом спикеров:
 
 ```bash
 source .venv/bin/activate
 qwen3-asr-diarize \
   --audio "/path/to/audio-or-video.mp4" \
-  --output-dir outputs/run_2speakers \
+  --output-dir outputs/run_pyannote_2spk \
   --diarizer pyannote \
   --num-speakers 2
 ```
 
-Если нужно только форсировать русский язык:
+С `NeMo`, если нет `HF_TOKEN`:
 
 ```bash
 source .venv/bin/activate
 qwen3-asr-diarize \
   --audio "/path/to/audio-or-video.mp4" \
-  --output-dir outputs/run_ru \
-  --language ru \
-  --diarizer auto
+  --output-dir outputs/run_nemo \
+  --diarizer nemo
 ```
 
-Если знаете только диапазон по спикерам:
+Если знаете только диапазон по числу спикеров:
 
 ```bash
 source .venv/bin/activate
 qwen3-asr-diarize \
   --audio "/path/to/audio-or-video.mp4" \
-  --output-dir outputs/run_speaker_bounds \
+  --output-dir outputs/run_bounds \
   --diarizer pyannote \
   --min-speakers 2 \
   --max-speakers 4
@@ -140,8 +160,24 @@ qwen3-asr-diarize \
 - `.srt` — сабы с именем спикера
 - `.json` — turns, words, utterances для отладки и дальнейшей обработки
 
-## Замечания
+## Практические замечания
 
-- `pyannote` обычно лучше определяет спикеров, чем старый NeMo-пайплайн из `whisper-diarization`.
-- Если модель начинает путать двух похожих голосом собеседников, первым делом задайте `--num-speakers`.
-- Если на системе нет `flash-attn`, код сам откатится на `sdpa`.
+- `pyannote` обычно лучше определяет спикеров, чем `NeMo`, но требует `HF_TOKEN`
+- если собеседники похожи по голосу, первым делом задайте `--num-speakers`
+- если на системе нет `flash-attn`, код автоматически откатится на `sdpa`
+- если вас интересует только максимальное качество текста, а diarization вторична, имеет смысл дополнительно поэкспериментировать с `--chunk-seconds 30`
+
+## Ограничения
+
+- на некоторых файлах `Whisper` всё ещё может давать чуть более чистый raw transcript, чем `Qwen3-ASR-1.7B`
+- этот проект делает ставку на связку `ASR + forced alignment + diarization` и на предсказуемое покрытие длинного аудио без молчаливых потерь текста
+
+## Разработка
+
+Быстрая проверка:
+
+```bash
+env PYTHONPATH=src python3.12 -m unittest discover -s tests
+python3.12 -m compileall src
+env PYTHONPATH=src python3.12 -m qwen3_asr_diarization.cli --help
+```

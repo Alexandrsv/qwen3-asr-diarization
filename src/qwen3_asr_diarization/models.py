@@ -56,8 +56,8 @@ class PipelineConfig:
     dtype: str = "bfloat16"
     attn_implementation: str = "auto"
     batch_size: int = 4
-    max_new_tokens: int = 512
-    chunk_seconds: float = 170.0
+    max_new_tokens: int = 4096
+    chunk_seconds: float = 60.0
     language: str | None = None
     num_speakers: int | None = None
     min_speakers: int | None = None

@@ -39,6 +39,10 @@ _LANGUAGE_ALIASES = {
     "korean": "Korean",
 }
 
+_MAX_UNALIGNED_TAIL_SECONDS = 6.0
+_MIN_RETRY_CHUNK_SECONDS = 30.0
+_MAX_RETRY_DEPTH = 2
+
 
 def _load_audio(audio_path: Path):
     import librosa
@@ -99,9 +103,57 @@ def _device_map(device: str) -> str:
     return "cuda:0" if device.startswith("cuda") else "cpu"
 
 
+def _last_aligned_second(transcript) -> float:
+    items = list(getattr(transcript.time_stamps, "items", []))
+    if not items:
+        return 0.0
+    return float(items[-1].end_time)
+
+
+def _should_retry_chunk(chunk_duration: float, covered_until: float, retry_depth: int) -> bool:
+    if retry_depth >= _MAX_RETRY_DEPTH or chunk_duration <= _MIN_RETRY_CHUNK_SECONDS:
+        return False
+    return (chunk_duration - covered_until) > _MAX_UNALIGNED_TAIL_SECONDS
+
+
+def _transcribe_resolved_chunks(model, waveform, language: str | None, chunk_seconds: float, retry_depth: int = 0):
+    from qwen_asr.inference.utils import split_audio_into_chunks
+
+    chunks = split_audio_into_chunks(
+        wav=waveform,
+        sr=SAMPLE_RATE,
+        max_chunk_sec=chunk_seconds,
+    )
+    audio_batch = [(chunk_waveform, SAMPLE_RATE) for chunk_waveform, _ in chunks]
+    transcripts = model.transcribe(
+        audio=audio_batch,
+        language=language,
+        return_time_stamps=True,
+    )
+
+    resolved = []
+    for transcript, (chunk_waveform, offset_seconds) in zip(transcripts, chunks):
+        chunk_duration = len(chunk_waveform) / SAMPLE_RATE
+        covered_until = _last_aligned_second(transcript)
+        if _should_retry_chunk(chunk_duration, covered_until, retry_depth):
+            next_chunk_seconds = max(_MIN_RETRY_CHUNK_SECONDS, min(chunk_seconds / 2.0, chunk_duration / 2.0))
+            for nested_transcript, nested_offset in _transcribe_resolved_chunks(
+                model=model,
+                waveform=chunk_waveform,
+                language=language,
+                chunk_seconds=next_chunk_seconds,
+                retry_depth=retry_depth + 1,
+            ):
+                resolved.append((nested_transcript, offset_seconds + nested_offset))
+            continue
+        resolved.append((transcript, offset_seconds))
+
+    return resolved
+
+
 def _transcribe_words(waveform, config: PipelineConfig) -> tuple[str, list[Word]]:
     from qwen_asr import Qwen3ASRModel
-    from qwen_asr.inference.utils import merge_languages, split_audio_into_chunks
+    from qwen_asr.inference.utils import merge_languages
 
     language = _resolve_language(config.language)
     load_kwargs = {
@@ -120,22 +172,16 @@ def _transcribe_words(waveform, config: PipelineConfig) -> tuple[str, list[Word]
         load_kwargs["attn_implementation"] = attn_implementation
 
     model = Qwen3ASRModel.from_pretrained(config.asr_model, **load_kwargs)
-
-    chunks = split_audio_into_chunks(
-        wav=waveform,
-        sr=SAMPLE_RATE,
-        max_chunk_sec=config.chunk_seconds,
-    )
-    audio_batch = [(chunk_waveform, SAMPLE_RATE) for chunk_waveform, _ in chunks]
-    transcripts = model.transcribe(
-        audio=audio_batch,
+    transcripts = _transcribe_resolved_chunks(
+        model=model,
+        waveform=waveform,
         language=language,
-        return_time_stamps=True,
+        chunk_seconds=config.chunk_seconds,
     )
 
     words: list[Word] = []
     languages: list[str] = []
-    for transcript, (_, offset_seconds) in zip(transcripts, chunks):
+    for transcript, offset_seconds in transcripts:
         languages.append(transcript.language)
         items = list(getattr(transcript.time_stamps, "items", []))
         surface_tokens = restore_surface_tokens(transcript.text, [item.text for item in items])

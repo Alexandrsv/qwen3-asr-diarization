@@ -4,10 +4,17 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "qwen3-asr-diarization"
-version = "0.1.0"
+version = "0.1.1"
 description = "Qwen3-ASR transcription with speaker diarization for long-form audio."
 readme = "README.md"
 requires-python = ">=3.12"
+keywords = ["asr", "speech-to-text", "diarization", "qwen", "subtitles"]
+classifiers = [
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.12",
+  "Topic :: Multimedia :: Sound/Audio :: Speech",
+  "Topic :: Scientific/Engineering :: Artificial Intelligence",
+]
 dependencies = [
   "qwen-asr==0.0.6",
 ]
@@ -29,4 +36,3 @@ package-dir = {"" = "src"}
 
 [tool.setuptools.packages.find]
 where = ["src"]
-

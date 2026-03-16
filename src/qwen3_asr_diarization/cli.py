@@ -39,8 +39,18 @@ def build_parser() -> argparse.ArgumentParser:
         help="Attention backend for transformers loading.",
     )
     parser.add_argument("--batch-size", type=int, default=4, help="Chunk batch size for Qwen inference.")
-    parser.add_argument("--max-new-tokens", type=int, default=512, help="Maximum generated tokens per chunk.")
-    parser.add_argument("--chunk-seconds", type=float, default=170.0, help="ASR chunk size before alignment.")
+    parser.add_argument(
+        "--max-new-tokens",
+        type=int,
+        default=4096,
+        help="Maximum generated tokens per chunk. Use a high limit for long-form audio.",
+    )
+    parser.add_argument(
+        "--chunk-seconds",
+        type=float,
+        default=60.0,
+        help="ASR chunk size before alignment. Smaller chunks usually improve accuracy on long-form audio.",
+    )
 
     parser.add_argument("--num-speakers", type=int, default=None, help="Exact speaker count, if known.")
     parser.add_argument("--min-speakers", type=int, default=None, help="Lower bound for diarization.")
@@ -103,4 +113,3 @@ def main(argv: list[str] | None = None) -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
-
